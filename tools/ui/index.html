@@ -1,0 +1,1425 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>从臂控制台 · 7 轴</title>
+<style>
+  :root{
+    --bg:#0f1216; --panel:#171c22; --panel2:#1e252d; --line:#2a323c;
+    --txt:#e6edf3; --dim:#8b98a5; --accent:#4da3ff; --ok:#39d353; --warn:#f0b429; --bad:#f85149;
+    --mono: ui-monospace, "Cascadia Code", Consolas, monospace;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);
+       font:14px/1.5 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif;}
+  header{display:flex;align-items:center;gap:16px;padding:12px 20px;
+         background:var(--panel);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:10;flex-wrap:wrap}
+  header h1{font-size:16px;margin:0;font-weight:600;letter-spacing:.5px}
+  .dot{width:9px;height:9px;border-radius:50%;background:var(--bad);box-shadow:0 0 8px currentColor}
+  .dot.on{background:var(--ok)}
+  .spacer{flex:1}
+  button{background:var(--panel2);color:var(--txt);border:1px solid var(--line);
+         border-radius:7px;padding:7px 14px;font-size:13px;cursor:pointer;transition:.15s}
+  button:hover{background:#28313b;border-color:#3a4550}
+  button.primary{background:#1b4b7a;border-color:#2b6eae}
+  button.primary:hover{background:#215a91}
+  button.danger{background:#4a1d1d;border-color:#7a2b2b}
+  button.danger:hover{background:#5d2424}
+  button.active{background:#1f6f3f;border-color:#2f9c5a}
+  button:disabled{opacity:.4;cursor:not-allowed}
+  main > .leftcol{display:flex;flex-direction:column;gap:16px}
+main{display:grid;grid-template-columns:1fr 340px;gap:16px;padding:16px 20px;align-items:start}
+  @media(max-width:1100px){main{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+  .card h2{font-size:13px;margin:0 0 12px;color:var(--dim);font-weight:600;
+           text-transform:uppercase;letter-spacing:1px}
+  .joint{display:grid;grid-template-columns:44px 1fr 92px 74px;gap:12px;align-items:center;
+         padding:9px 0;border-bottom:1px solid #202830}
+  .joint:last-child{border-bottom:none}
+  .jlabel{font-weight:600;font-family:var(--mono);color:var(--accent)}
+  input[type=range]{width:100%;accent-color:var(--accent);height:22px}
+  input[type=number]{background:var(--panel2);border:1px solid var(--line);color:var(--txt);
+                     border-radius:6px;padding:5px 7px;width:100%;font-family:var(--mono);font-size:13px}
+  .readout{font-family:var(--mono);font-size:12px;color:var(--dim);text-align:right}
+  .readout b{color:var(--txt);font-weight:500}
+  .bar{height:5px;background:#222a33;border-radius:3px;overflow:hidden;margin-top:3px}
+  .bar i{display:block;height:100%;background:var(--accent);width:0;transition:width .08s}
+  .row{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+  .row:last-child{margin-bottom:0}
+  .kv{display:flex;justify-content:space-between;font-size:13px;padding:3px 0}
+  .kv span:last-child{font-family:var(--mono)}
+  #log{height:170px;overflow:auto;background:#0b0e12;border:1px solid var(--line);border-radius:8px;
+       padding:8px;font-family:var(--mono);font-size:11.5px;color:var(--dim);white-space:pre-wrap}
+  .poselist{display:flex;flex-direction:column;gap:6px;max-height:150px;overflow:auto}
+  .pose{display:flex;align-items:center;gap:8px;background:var(--panel2);border-radius:7px;padding:6px 9px}
+  .pose span{flex:1;font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .pose button{padding:2px 8px;font-size:11px}
+  .hint{font-size:12px;color:var(--dim);line-height:1.6}
+  .warnbox{background:#3a2a10;border:1px solid #6b4a12;color:#f0c674;border-radius:8px;
+           padding:8px 12px;font-size:12.5px;margin-top:10px}
+  .modal{position:fixed;inset:0;background:rgba(0,0,0,.65);display:none;
+         align-items:center;justify-content:center;z-index:100}
+  .modal.show{display:flex}
+  .modal-box{background:var(--panel);border:1px solid var(--line);border-radius:10px;
+             width:min(940px,94vw);padding:14px 16px;box-shadow:0 12px 48px rgba(0,0,0,.6)}
+  .modal-head{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+  .modal-head b{font-size:15px}
+  .modal-head button{margin-left:auto}
+  #modalList{max-height:62vh;overflow-y:auto}
+  .tinynum{width:66px;background:var(--panel2);border:1px solid var(--line);color:var(--txt);
+           border-radius:6px;padding:4px 6px;font-family:var(--mono);font-size:12.5px}
+  .slotbtn{background:var(--panel2);min-width:52px}
+  .slotbtn.active{background:var(--accent);color:#07131f;font-weight:600;border-color:var(--accent)}
+  .framelist{max-height:300px;overflow-y:auto;margin-top:6px;border:1px solid var(--line);
+             border-radius:6px;background:#12171d}
+  .framelist .frow{display:flex;align-items:center;gap:6px;padding:3px 6px;font-family:var(--mono);
+                   font-size:11.5px;color:var(--dim);border-bottom:1px solid rgba(255,255,255,.05)}
+  .framelist .frow:hover{background:rgba(77,163,255,.1)}
+  .framelist .frow b{color:var(--accent);font-weight:500;width:46px;flex:none}
+  .framelist .frow input{width:58px;background:var(--panel2);border:1px solid var(--line);
+                         color:var(--txt);border-radius:4px;padding:2px 4px;font-family:var(--mono);font-size:11px}
+  .framelist .frow span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+</style>
+</head>
+<body>
+<header>
+  <span class="dot" id="dot"></span>
+  <h1>从臂控制台 · 7 轴</h1>
+  <span id="portInfo" style="color:var(--dim);font-size:12.5px">未连接</span>
+  <span class="spacer"></span>
+  <button class="primary" id="btnConnect">连接串口</button>
+  
+    <button id="btnDisconnect" disabled>断开</button>
+</header>
+
+<main>
+  <div class="leftcol">
+<div class="card">
+      <h2>运行模式</h2>
+      <div class="row">
+        <button id="btnFollow" style="flex:1">跟随主臂</button>
+        <button id="btnManual" style="flex:1">手动控制</button>
+      </div>
+      <div class="row">
+        <button id="btnComp" style="flex:1">重力补偿模式（可手推）</button>
+      </div>
+      <div class="row">
+        <button id="btnEnable" style="flex:1">使能</button>
+        <button id="btnDisable" style="flex:1">失能</button>
+      </div>
+      <div class="row">
+        <button id="btnRelease" style="flex:1">释放</button>
+        <button id="btnZero" class="danger" style="flex:1">置零</button>
+      </div>
+        <div class="row" style="align-items:center;margin-top:6px">
+          <span style="font-size:12px;color:var(--dim);white-space:nowrap">补偿力度</span>
+          <input type="range" id="ffScale" min="0.2" max="2" step="0.05" value="1" style="flex:1">
+          <span id="ffScaleVal" style="font-family:var(--mono);font-size:12px;width:34px;text-align:right">1.00</span>
+      <div class="row" style="margin-top:6px">
+        <button id="btnLearnFF" style="flex:1">学习当前补偿</button>
+        <button id="btnClearFF" style="flex:1">清除</button>
+      </div>
+      </div>
+      </div>
+
+
+<section class="card">
+    <h2>关节控制</h2>
+    <div id="joints"></div>
+    <div class="row" style="margin-top:14px">
+      <button class="primary" id="btnSendAll">全部下发</button>
+      <button id="btnSyncAll">用当前角度作目标</button>
+      <button id="btnZeroTargets">目标归零</button>
+    </div>
+  </section>
+
+<div class="card">
+        <h2>日志</h2>
+        <div id="log"></div>
+      </div>
+
+  
+  </div>
+
+<aside style="display:flex;flex-direction:column;gap:16px">
+<section class="card">
+    <h2>示教动作</h2>
+    <div class="row" id="slotRow" style="flex-wrap:wrap;gap:4px"></div>
+    <div class="row">
+      <button id="btnTeach" style="flex:1">开始示教</button>
+      <button id="btnPlayTeach" style="flex:1">回放</button>
+      <button id="btnPlayTeachRev" style="flex:1">倒放</button>
+    </div>
+    <div class="row">
+      <button id="btnStopTeach" style="flex:1">停止</button>
+      <button id="btnClearTeach" style="flex:1">清空</button>
+      <button id="btnDelAction" style="flex:1">删除</button>
+    </div>
+    <div class="row" style="align-items:center;margin-top:8px">
+      <span style="font-size:12px;color:var(--dim);white-space:nowrap">裁剪帧</span>
+      <input type="number" id="trimFrom" value="0" min="0" step="1" class="tinynum">
+      <span style="font-size:12px;color:var(--dim)">~</span>
+      <input type="number" id="trimTo" value="100" min="0" step="1" class="tinynum">
+      <button id="btnTrim" style="flex:1">裁剪</button>
+    </div>
+    <div class="row" style="align-items:center">
+      <span style="font-size:12px;color:var(--dim);white-space:nowrap">帧间隔</span>
+      <input type="number" id="teachPeriod" value="20" min="10" max="200" step="5" class="tinynum">
+      <span style="font-size:12px;color:var(--dim)">ms</span>
+      <button id="btnSpeed" style="flex:1">应用</button>
+    </div>
+    <div class="row">
+      <button id="btnSmooth" style="flex:1">平滑轨迹</button>
+      <button id="btnViewFrames" style="flex:1">查看 / 编辑数据</button>
+    </div>
+    <div class="hint" id="teachInfo" style="margin-top:4px">当前动作 A，未录制</div>
+  </section>
+
+<div class="card">
+      <div class="kv"><span>在线电机</span><span id="online">–</span></div>
+      <div class="kv"><span>当前模式</span><span id="mode">–</span></div>
+    </div>
+
+<div class="card">
+      <h2>位置增益</h2>
+      <div class="joint" style="grid-template-columns:52px 1fr 80px;border:none;padding:4px 0">
+        <span class="jlabel">kp</span>
+        <input type="range" id="kpRange" min="0" max="500" step="5" value="100">
+        <input type="number" id="kpNum" min="0" max="500" step="1" value="100">
+      </div>
+      <div class="joint" style="grid-template-columns:52px 1fr 80px;border:none;padding:4px 0">
+        <span class="jlabel">kd</span>
+        <input type="range" id="kdRange" min="0" max="5" step="0.1" value="1.5">
+        <input type="number" id="kdNum" min="0" max="5" step="0.1" value="1.5">
+      </div>
+      <button id="btnGain" style="width:100%;margin-top:8px">下发增益</button>
+    </div>
+
+<div class="card">
+      <h2>姿态</h2>
+      <div class="row">
+        <input type="text" id="poseName" placeholder="姿态名称"
+               style="flex:1;background:var(--panel2);border:1px solid var(--line);color:var(--txt);
+                      border-radius:6px;padding:6px 9px;font-size:13px">
+        <button id="btnSavePose">保存</button>
+      </div>
+      <div class="poselist" id="poseList"></div>
+    </div>
+
+<div class="card">
+      <h2>动作 · 关键帧</h2>
+      <div class="row">
+        <button class="primary" id="btnCapture" style="flex:1">记录当前位置</button>
+        <button id="btnClearKeys">清空</button>
+        <button id="btnCal">采样</button>
+      </div>
+      <div class="poselist" id="keyList" style="max-height:190px"></div>
+      <div class="row" style="margin-top:10px;align-items:center">
+        <span style="font-size:12px;color:var(--dim);white-space:nowrap">每段</span>
+        <input type="number" id="segMs" value="1500" min="200" max="10000" step="100"
+               style="width:76px;background:var(--panel2);border:1px solid var(--line);color:var(--txt);
+                      border-radius:6px;padding:5px 7px;font-family:var(--mono);font-size:13px">
+        <span style="font-size:12px;color:var(--dim)">ms</span>
+        <label style="font-size:12.5px;color:var(--dim);display:flex;align-items:center;gap:4px">
+          <input type="checkbox" id="chkLoop"> 循环
+        </label>
+      </div>
+      <div class="row">
+        <button class="primary" id="btnPlay" style="flex:1">播放</button>
+          <button class="primary" id="btnRev" style="flex:1">倒放</button>
+        <button class="danger" id="btnStopPlay" style="flex:1" disabled>停止</button>
+      </div>
+      <div class="row">
+        <button id="btnExportKeys" style="flex:1">导出 JSON</button>
+        <button id="btnImportKeys" style="flex:1">导入 JSON</button>
+        <input type="file" id="fileImport" accept=".json" style="display:none">
+      </div>
+      <div class="hint" id="playStatus" style="margin-top:6px">没有关键帧</div>
+    </div>
+  </aside>
+
+<div class="modal" id="frameModal">
+    <div class="modal-box">
+      <div class="modal-head">
+        <b id="modalTitle">动作数据</b>
+        <span id="modalInfo" style="font-size:12px;color:var(--dim)"></span>
+        <button id="btnCloseModal">关闭</button>
+      </div>
+      <div class="framelist" id="modalList"></div>
+    </div>
+  </div>
+</main>
+
+<script>
+/* 任何 JS 错误都打进日志，方便定位 */
+window.addEventListener('error', (e) => {
+  try { log('⚠ JS错误：' + e.message + ' (' + (e.lineno||'?') + ')'); } catch (_) {}
+});
+
+const APP_VERSION = 'v1213-1334';
+
+/* ================= 配置 ================= */
+const NJ = 8;                       // 7 关节 + 末端执行器
+const JOINT_NAMES = ['J1','J2','J3','J4','J5','J6','J7','EE'];
+/* 每个关节的软限位（rad）——超出范围滑块夹住，不发给固件 */
+const LIMITS = [
+  [-3.14,  3.14],   // J1
+  [ 0.00,  3.14],   // J2  只能往正方向
+  [-3.14,  3.14],   // J3
+  [ 0.00,  3.14],   // J4  界面 0~3.14（固件内部取反）
+  [-3.14,  3.14],   // J5
+  [-3.14,  3.14],   // J6
+  [-3.14,  3.14],   // J7
+  [-3.14,  3.14],   // EE
+];
+/* 和固件 K_JOG_SIGN / K_JOG_SCALE / K_JOG_OFFSET 必须一致：
+ *   固件：joint = SIGN * SCALE * ui + OFFSET
+ *   回放：ui    = (joint - OFFSET) / (SIGN * SCALE)   */
+const JOG_SIGN  = [ 1,  1,  1, -1,  1,  1,  1,  1];
+const JOG_SCALE = [ 1,  1,  1,  1,  1,   1,  1,  1];
+const JOG_OFFSET= [ 0,  0,  0,  0,  0,  0,  0,  0];
+
+/* 关节角（录制值）→ 界面值（下发值） */
+function jointToUi(frame) {
+  const out = new Array(NJ);
+  for (let k = 0; k < NJ; k++) {
+    const d = JOG_SIGN[k] * JOG_SCALE[k];
+    out[k] = (frame[k] - JOG_OFFSET[k]) / (d === 0 ? 1 : d);
+  }
+  return out;
+}
+
+/* 界面值 → 关节角（用于显示/存盘） */
+function uiToJoint(ui) {
+  return ui.slice(0, NJ);
+}
+
+const SEND_HZ = 50;                 // 目标角下发频率（20 ms 一包）
+
+/* ================= 状态 ================= */
+let port = null, writer = null, reader = null, keepReading = false;
+let connected = false;
+let targets = new Array(NJ).fill(0);
+let actual  = new Array(NJ).fill(0);
+let torque  = new Array(NJ).fill(0);
+let manual = false;
+let onlineCount = 0;
+let onlineMask = new Array(NJ).fill(0);
+let lastStatusAt = 0;
+let fwKp = 0, fwKd = 0;
+let fwTorJ4 = 0;   /* 固件下发的 J4 力矩（N·m）*/   /* 固件当前增益（仅显示参考） */
+let noDataWarned = false;
+let dirty = new Array(NJ).fill(false);
+let rxBytes = 0, rxLines = 0;
+
+/* ================= DOM ================= */
+const $ = id => document.getElementById(id);
+const dot = $('dot'), portInfo = $('portInfo'), logEl = $('log');
+const jointsEl = $('joints');
+
+/* 往日志面板追加一行 */
+function log(msg) {
+  if (!logEl) return;
+  const t = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+  logEl.textContent += '[' + t + '] ' + msg + '\n';
+  logEl.scrollTop = logEl.scrollHeight;
+  if (logEl.textContent.length > 20000) logEl.textContent = logEl.textContent.slice(-12000);
+}
+
+
+/* 生成关节行 */
+const els = [];
+for (let i = 0; i < NJ; i++) {
+  const div = document.createElement('div');
+  div.className = 'joint';
+  div.innerHTML = `
+    <span class="jlabel" style="${i === NJ-1 ? "color:#a371f7" : ""}">${JOINT_NAMES[i]}</span>
+    <input type="range" min="${LIMITS[i][0]}" max="${LIMITS[i][1]}" step="0.005" value="0">
+    <input type="number" min="${LIMITS[i][0]}" max="${LIMITS[i][1]}" step="0.01" value="0">
+    <div class="readout"><b>--</b><div class="bar"><i></i></div></div>`;
+  jointsEl.appendChild(div);
+  const [range, num] = div.querySelectorAll('input');
+  const readout = div.querySelector('.readout');
+  const bar = div.querySelector('.bar i');
+
+  range.addEventListener('input', () => {
+    interruptPlay();
+    if (playFfOn) { send('P 0'); playFfOn = false; }   /* 退出回放补偿 */
+    ensureManual();               /* 跟随模式下自动切手动 */
+    const v = parseFloat(range.value);
+    num.value = v.toFixed(3);
+    setTarget(i, v);
+    streamTargets();
+  });
+  num.addEventListener('change', () => {
+    interruptPlay();
+    ensureManual();
+    let v = parseFloat(num.value);
+    if (!isFinite(v)) v = 0;
+    v = Math.max(LIMITS[i][0], Math.min(LIMITS[i][1], v));
+    num.value = v.toFixed(3);
+    range.value = v;
+    setTarget(i, v);
+    streamTargets();
+  });
+  els.push({ range, num, readout, bar });
+}
+
+/* 第一次拖滑块时自动进入手动模式：目标先对齐实测角度，避免跳变 */
+let manualRequested = false;
+let lastManualReq = 0;
+
+function ensureManual() {
+  const now = Date.now();
+  /* 已经是手动 → 什么都不用做；否则最多每 1.5 秒重发一次 M，防止固件停在补偿/跟随模式 */
+  if (manual) { manualRequested = true; return; }
+  if (manualRequested && (now - lastManualReq) < 1500) return;
+  manualRequested = true;
+  lastManualReq = now;
+  applyModeUi(true);                 /* 本地立刻高亮，不等回传 */
+  for (let i = 0; i < NJ; i++) {
+    const src = alive() ? actual[i] : targets[i];
+    const v = Math.max(LIMITS[i][0], Math.min(LIMITS[i][1], src));
+    targets[i] = v;
+    els[i].range.value = v;
+    els[i].num.value = v.toFixed(3);
+  }
+  send2('M');
+  send2('G ' + $('kpNum').value + ' ' + $('kdNum').value);
+  log('→ 自动切换到手动模式');
+}
+
+function setTarget(i, v) {
+  const lo = LIMITS[i][0], hi = LIMITS[i][1];
+  v = Math.max(lo, Math.min(hi, v));
+  targets[i] = v;
+  dirty[i] = true;
+  els[i].range.value = v;
+  els[i].num.value = v.toFixed(3);
+}
+
+/* ================= 串口 ================= */
+async function connect() {
+  if (!('serial' in navigator)) {
+    alert('这个浏览器不支持 Web Serial。请用 Chrome 或 Edge，并且从 file:// 或 localhost 打开。');
+    return;
+  }
+  try {
+    port = await navigator.serial.requestPort();
+    await port.open({ baudRate: 115200, dataBits: 8, stopBits: 1, parity: 'none', flowControl: 'none' });
+  } catch (e) {
+    log('打开串口失败：' + e.message);
+    return;
+  }
+  connected = true;
+  dot.classList.add('on');
+  $('btnConnect').disabled = true;
+  $('btnDisconnect').disabled = false;
+  const info = port.getInfo();
+  portInfo.textContent = `已连接 ${info.usbVendorId ? 'USB 设备' : ''} · 115200`;
+  log('串口已打开，115200 8N1');
+  /* 把界面的补偿设置同步给固件，避免两边不一致 */
+  setTimeout(() => {
+    send('N ' + parseFloat($('ffScale').value).toFixed(2));
+    send('W ' + (ffOn ? 1 : 0));
+    log('→ 已同步补偿力度 ' + $('ffScale').value + (ffOn ? '（补偿开）' : '（补偿关）'));
+  }, 300);
+
+  writer = port.writable.getWriter();
+  keepReading = true;
+  readLoop();
+
+  send('T 1');       // 打开状态流
+  send('?');
+}
+
+async function disconnect() {
+  keepReading = false;
+  try { if (reader) await reader.cancel(); } catch (e) {}
+  try { if (writer) writer.releaseLock(); } catch (e) {}
+  try { if (port) await port.close(); } catch (e) {}
+  writer = null; reader = null; port = null;
+  connected = false;
+  dot.classList.remove('on');
+  $('btnConnect').disabled = false;
+  $('btnDisconnect').disabled = true;
+  portInfo.textContent = '未连接';
+  log('串口已关闭');
+}
+
+async function readLoop() {
+  const decoder = new TextDecoderStream();
+  const pipeClosed = port.readable.pipeTo(decoder.writable).catch(() => {});
+  reader = decoder.readable.getReader();
+  let buf = '';
+  try {
+    while (keepReading) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      rxBytes += value.length;
+      buf += value;
+      let idx;
+      while ((idx = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, idx).trim();
+        buf = buf.slice(idx + 1);
+        if (line) handleLine(line);
+      }
+      if (buf.length > 4096) buf = '';
+    }
+  } catch (e) {
+    if (keepReading) log('读取中断：' + e.message);
+  }
+  try { reader.releaseLock(); } catch (e) {}
+  await pipeClosed;
+}
+
+function handleLine(line) {
+  rxLines++;
+
+  /* 前三行原样打印到日志，方便确认回传是否真的在来 */
+  if (rxLines <= 3) log('RX<' + line + '>');
+  lastStatusAt = Date.now();
+  if (noDataWarned) { noDataWarned = false; log('✓ 状态恢复'); }
+
+  const p = line.split(',');
+  const head = p[0];            /* 用完整标签，否则 FE 会被当成 F */
+
+  if (head === 'S') {
+      sCount++;
+    /* S,<模式>,<kp>,<kd>,<在线数>,<位图hex> */
+    manual = p[1] === 'M';
+    /* 增益以界面为准，不再被状态行覆盖（否则用户改不动） */
+    fwKp = parseInt(p[2]) / 100;
+    fwKd = parseInt(p[3]) / 100;
+    if (p[6] !== undefined) fwTorJ4 = parseInt(p[6]) / 100;
+    $('mode').textContent = manual ? '手动' : '跟随';
+    $('btnManual').classList.toggle('active', manual);
+    $('btnFollow').classList.toggle('active', !manual);
+    onlineCount = parseInt(p[4]) || 0;
+    $('online').textContent = onlineCount;
+    const mask = parseInt(p[5], 16) || 0;
+    for (let i = 0; i < NJ; i++) onlineMask[i] = (mask >> i) & 1;
+    renderReadouts();
+    updateDiag();
+  } else if (head === 'Q') {
+      qTotal++;
+    /* 示教录制中：每帧都记下来，录完立刻可看可改 */
+    if (liveCapture) {
+      const nowMs = performance.now();
+      if ((nowMs - lastLiveMs) >= 10) {
+        lastLiveMs = nowMs;
+        const row = [];
+        for (let i = 0; i < NJ; i++) row.push(actual[i] || 0);
+        /* 尖峰过滤：与上一帧差太多就丢掉（无线串口会丢字节）*/
+        const prevF = liveFrames[liveFrames.length - 1];
+        let spike = false;
+        if (prevF) {
+          for (let i = 0; i < NJ; i++) {
+            if (Math.abs(row[i] - prevF[i]) > 0.6) { spike = true; break; }
+          }
+        }
+        if (!spike) liveFrames.push(row);
+        if ($('teachInfo')) $('teachInfo').textContent = '● 录制中… 已采集 ' + liveFrames.length + ' 帧';
+        if ((liveFrames.length % 50) === 0) log('● 录制中… 已采集 ' + liveFrames.length + ' 帧');
+        if ((liveFrames.length % 5) === 0) updateDiag();
+      }
+    }
+    /* Q,<8 个实测角度> */
+    for (let i = 0; i < NJ; i++) {
+      const raw = parseInt(p[1 + i]);
+      if (!isFinite(raw)) { return; }
+      const q = raw / 100;
+      if (isFinite(q)) {
+        const d = JOG_SIGN[i] * JOG_SCALE[i];
+        actual[i] = (q - JOG_OFFSET[i]) / (d === 0 ? 1 : d);   /* 关节角 → 界面值 */
+      }
+    }
+    renderReadouts();
+  } else if (head === 'R') {
+    rCount++;
+    /* R,<8 个力矩> */
+    for (let i = 0; i < NJ; i++) {
+      const v = parseFloat(p[1 + i]);
+      if (isFinite(v)) torque[i] = v;
+    }
+    renderReadouts();
+  } else {
+    log(line);
+  }
+}
+
+function renderReadouts() {
+  for (let i = 0; i < NJ; i++) {
+    const a = actual[i], t = torque[i];
+    const off = !onlineMask[i];
+    const numEl = els[i].readout.querySelector('b');
+    numEl.textContent = off ? '离线' : a.toFixed(2);
+    numEl.style.color = off ? '#f85149' : '#e6edf3';
+      const pct = Math.min(100, Math.abs(t) / 3 * 100);
+    els[i].bar.style.width = pct + '%';
+    els[i].bar.style.background = t >= 0 ? '#4da3ff' : '#f0b429';
+    // 跟随模式下把滑块同步到实测角度（播放中禁止，否则和播放器抢目标）
+    const playingNow = (kfTimer !== null) || (playTimer !== null);
+    if (!manual && !playingNow && Math.abs(parseFloat(els[i].range.value) - a) > 0.01) {
+      els[i].num.value = a.toFixed(3);
+      targets[i] = a;
+    }
+  }
+}
+
+/* ================= 发送 ================= */
+async function send(cmd) {
+  if (!connected || !writer) return;
+  try {
+    await writer.write(new TextEncoder().encode(cmd + '\n'));
+  } catch (e) {
+    log('发送失败：' + e.message);
+  }
+}
+
+/* 关键命令发两遍：无线串口偶尔丢字节 */
+async function send2(cmd) {
+  await send(cmd);
+  setTimeout(() => send(cmd), 60);
+}
+
+/* ===== 主动下发：滑块一动就走这条，不依赖状态行 ===== */
+const SEND_INTERVAL = Math.round(1000 / SEND_HZ);
+let lastSendAt = 0, pendingTimer = null;
+
+function sendAllTargets() {
+  if (!connected) return;
+  send('A ' + targets.map(v => v.toFixed(4)).join(' '));
+}
+
+/* 20 ms 节流：立刻能发就发，否则挂一个定时器补发 */
+function streamTargets() {
+  const now = Date.now();
+  const dt = now - lastSendAt;
+  if (dt >= SEND_INTERVAL) {
+    lastSendAt = now;
+    sendAllTargets();
+  } else if (!pendingTimer) {
+    pendingTimer = setTimeout(() => {
+      pendingTimer = null;
+      lastSendAt = Date.now();
+      sendAllTargets();
+    }, SEND_INTERVAL - dt);
+  }
+}
+
+/* ================= 按钮 ================= */
+$('btnConnect').onclick = connect;
+$('btnDisconnect').onclick = disconnect;
+
+$('btnManual').onclick = () => {
+  if (playFfOn) { send('P 0'); playFfOn = false; }
+  interruptPlay();
+  freezePose();
+  manualRequested = true;
+  applyModeUi(true);                 /* 本地立刻高亮，不等回传 */
+  send2('M');
+  send2('G ' + $('kpNum').value + ' ' + $('kdNum').value);
+  log('→ 手动模式');
+};
+$('btnFollow').onclick = () => {
+  if (playFfOn) { send('P 0'); playFfOn = false; }
+  interruptPlay();
+  freezePose();
+  manualRequested = false;
+  applyModeUi(false);
+  send2('F');
+  log('→ 跟随模式（保持当前姿态）');
+};
+$('btnEnable').onclick = () => { send2('E'); log('→ 使能'); };
+$('btnDisable').onclick = () => { send2('D'); log('→ 失能'); };
+$('btnRelease').onclick = () => { send2('X'); log('→ 释放'); };
+/* 重力补偿开关（前馈力矩） */
+let ffOn = true;   /* 重力补偿由模式控制，这里恒开 */
+let playFfOn = false;   /* 回放专用的补偿开关状态 */   /* 重力补偿由模式控制，这里恒开 */
+
+/* 切换模式前调用：把滑块/目标冻结到当前实测姿态，并清掉待发目标 */
+function freezePose() {
+  for (let i = 0; i < NJ; i++) {
+    const v = alive() ? actual[i] : targets[i];
+    targets[i] = v;
+    els[i].range.value = v;
+    els[i].num.value = v.toFixed(3);
+  }
+  pendingTimer = null;      /* 丢掉挂起的发送，避免旧目标追上 */
+  lastSendAt = 0;
+}
+
+/* 本地立即更新模式显示（不等回传） */
+/* 回传是否活着：1.5 秒内收到过状态行 */
+function alive() {
+  return lastStatusAt > 0 && (Date.now() - lastStatusAt < 1500);
+}
+
+function applyModeUi(m) {
+  manual = m;
+  const mo = $('mode');
+  if (mo) mo.textContent = m ? '手动' : '跟随';
+  const bm = $('btnManual');
+  const bf = $('btnFollow');
+  if (bm) bm.classList.toggle('active', m);
+  if (bf) bf.classList.toggle('active', !m);
+}
+
+function applyFfUi(v) {
+  ffOn = v;
+  const b = $('btnFF'); if (b) b.textContent = v ? '重力补偿：开' : '重力补偿：关';
+  if (b) b.classList.toggle('active', v);
+}
+
+
+/* 补偿力度：拖动即下发 N */
+
+/* 学习当前补偿：补偿模式下手能浮住时点一下，固件读实测力矩存为修正量 */
+$('btnLearnFF').onclick = () => {
+  send2('U 1');
+  log('→ 已学习当前补偿力矩（在补偿模式下点才有意义）');
+};
+$('btnClearFF').onclick = () => {
+  send2('U 0');
+  log('→ 已清除学习到的补偿修正');
+};
+
+$('ffScale').oninput = () => {
+  const v = parseFloat($('ffScale').value);
+  $('ffScaleVal').textContent = v.toFixed(2);
+  send('N ' + v.toFixed(2));
+};
+$('ffScale').onchange = () => {
+  log('→ 补偿力度 ' + parseFloat($('ffScale').value).toFixed(2));
+};
+
+/* ---------- 示教：数据全在网页，固件只负责动 ---------- */
+
+let curSlot = 0;
+let teaching = false;
+let playTimer = null;
+let liveCapture = false;
+let qTotal = 0;
+let liveFrames = [];
+let lastLiveMs = 0;
+let recStartAt = 0;
+let fileFrames = [];
+let filePeriod = 20;
+const ACT_KEY = 'teach_actions_v1';
+let actions = [];
+try { actions = JSON.parse(localStorage.getItem(ACT_KEY) || 'null') || []; } catch (e) { actions = []; }
+if (!actions.length) {
+  for (let i = 0; i < 3; i++) actions.push({ name: String.fromCharCode(65 + i), period: 20, frames: [] });
+}
+
+function saveActions() {
+  localStorage.setItem(ACT_KEY, JSON.stringify(actions));
+}
+
+function saveSlot() {
+  if (!actions[curSlot]) return;
+  actions[curSlot].period = filePeriod;
+  actions[curSlot].frames = fileFrames;
+  saveActions();
+}
+
+function loadSlot(i) {
+  const a = actions[i];
+  fileFrames = (a && Array.isArray(a.frames)) ? a.frames : [];
+  filePeriod = (a && a.period) ? a.period : 20;
+  renderFrameList();
+}
+
+/* 面板常显诊断：S/Q/R 收到了多少条 */
+let sCount = 0, rCount = 0;
+
+function updateDiag() {
+  const t = $('teachInfo');
+  if (!t) return;
+  const a = actions[curSlot];
+  const name = a ? a.name : '-';
+  const rec = teaching ? (' ● 录制中 ' + liveFrames.length + ' 帧') : '';
+  t.textContent = '动作 ' + name + '：' +
+    (fileFrames.length ? (fileFrames.length + ' 帧 · ' + filePeriod + ' ms') : '未录制') +
+    ' ｜ S:' + sCount + ' Q:' + qTotal + ' R:' + rCount + rec;
+}
+
+function renderSlots() {
+  const row = $('slotRow');
+  if (row) {
+    row.innerHTML = '';
+    actions.forEach((a, i) => {
+      const b = document.createElement('button');
+      b.className = 'slotbtn' + (i === curSlot ? ' active' : '');
+      b.style.cssText = 'flex:1;min-width:54px';
+      b.textContent = a.name + ((a.frames && a.frames.length) ? ' ●' : '');
+      b.onclick = () => selectSlot(i);
+      row.appendChild(b);
+    });
+    const add = document.createElement('button');
+    add.style.cssText = 'padding:4px 10px';
+    add.textContent = '＋';
+    add.title = '新建一个动作';
+    add.onclick = () => addAction();
+    row.appendChild(add);
+  }
+  const t = $('teachInfo');
+  if (t) {
+    const a = actions[curSlot];
+    t.textContent = '动作 ' + (a ? a.name : '-') + '：' +
+      (fileFrames.length ? (fileFrames.length + ' 帧 · ' + filePeriod + ' ms · 点任意帧可改') : '未录制');
+  }
+}
+
+function selectSlot(i) {
+  saveSlot();
+  curSlot = i;
+  loadSlot(i);
+  renderSlots();
+  log('→ 切换动作 ' + actions[i].name + (fileFrames.length ? ('（' + fileFrames.length + ' 帧）') : '（空）'));
+}
+
+function addAction() {
+  saveSlot();
+  let n = actions.length;
+  let name = '';
+  do { name = String.fromCharCode(65 + (n % 26)) + (n >= 26 ? Math.floor(n / 26) : ''); n++; } while (actions.some(a => a.name === name));
+  actions.push({ name: name, period: 20, frames: [] });
+  curSlot = actions.length - 1;
+  fileFrames = [];
+  filePeriod = 20;
+  saveActions();
+  renderFrameList();
+  renderSlots();
+  log('→ 已新建动作 ' + name);
+}
+
+$('btnTeach').onclick = () => {
+  if (!teaching) {
+    teaching = true;
+    freezePose();
+    applyModeUi(false);
+    applyFfUi(true);
+    send2('B 20');
+    send2('N ' + parseFloat($('ffScale').value).toFixed(2));
+    send2('N ' + parseFloat($('ffScale').value).toFixed(2));
+    send2('W 1');
+    send2('O');
+    liveCapture = true;
+    liveFrames = [];
+    lastLiveMs = 0;
+    recStartAt = Date.now();
+    $('btnTeach').textContent = '停止示教';
+    $('btnTeach').classList.add('active');
+    qTotal = 0;
+    log('→ 开始示教：命令已发，等待 Q 行数据…');
+  } else {
+    teaching = false;
+    liveCapture = false;
+    manualRequested = false;
+    send2('B 100');
+    $('btnTeach').textContent = '开始示教';
+    $('btnTeach').classList.remove('active');
+    if (liveFrames.length >= 1) {
+      fileFrames = smoothTrajectory(liveFrames.slice(), 2);   /* 自动平滑 */
+      /* 按实际录制时长算帧间隔，回放速度才和示教一致 */
+      const durMs = Math.max(1, Date.now() - recStartAt);
+      filePeriod = Math.max(10, Math.min(200, Math.round(durMs / fileFrames.length)));
+      saveSlot();
+      renderFrameList();
+      renderSlots();
+      log('→ 示教完成：采集 ' + fileFrames.length + ' 帧（Q 行共 ' + qTotal + ' 条）');
+    } else {
+      log('⚠ 没采到数据：Q 行 ' + qTotal + ' 条，采集 ' + liveFrames.length + ' 帧');
+    }
+  }
+};
+
+function playSequence(reverse) {
+  if (fileFrames.length < 2) { log('⚠ 当前动作没有数据'); return; }
+  if (playTimer) { log('⚠ 正在播放'); return; }
+  interruptPlay();               /* 先停掉关键帧播放 */
+  if (playTimer) { log('⚠ 正在播放'); return; }
+  let seq = reverse ? fileFrames.slice().reverse() : fileFrames;
+
+  /* 从"最接近当前姿态"的帧开始，避免回放前先跑一大段去对起点 */
+  if (fileFrames.length > 4) {
+    const now = (alive() ? actual : targets);
+    let best = 0, bestD = Infinity;
+    for (let f = 0; f < seq.length; f++) {
+      let d = 0;
+      for (let k = 0; k < NJ; k++) { d = Math.max(d, Math.abs(seq[f][k] - now[k])); }
+      if (d < bestD) { bestD = d; best = f; }
+    }
+    if (bestD > 0.15) {
+      seq = seq.slice(best);
+      log('  从第 ' + best + ' 帧开始（离当前姿态 ' + bestD.toFixed(2) + ' rad）');
+    }
+  }
+
+  /* 回放必须有刚度 */
+  let kpPlay = parseFloat($('kpNum').value);
+  let kdPlay = parseFloat($('kdNum').value);
+  if (!isFinite(kpPlay) || kpPlay < 10) { kpPlay = 100; $('kpNum').value = 100; $('kpRange').value = 100; }
+  if (!isFinite(kdPlay) || kdPlay < 0.2) { kdPlay = 1.5; $('kdNum').value = 1.5; $('kdRange').value = 1.5; }
+
+  /* 1) 切手动 + 给刚度 + 开补偿 */
+  manualRequested = true;
+  send2('P 1');                      /* 回放期间开重力补偿 */
+  playFfOn = true;
+  send2('M');
+  send2('G ' + kpPlay + ' ' + kdPlay);
+
+  applyModeUi(true);
+  $('btnPlayTeach').classList.toggle('active', !reverse);
+  $('btnPlayTeachRev').classList.toggle('active', reverse);
+
+  const period = Math.max(10, filePeriod);
+  const holdMs = 1500;      /* ① 保持当前姿态，等系统稳住 */
+  const leadMs = 1200;      /* ② 平滑对齐到轨迹起点 */
+  const holdPos = (alive() ? actual : targets).slice();
+  const leadTo = seq[0].map((v, k) => Math.max(LIMITS[k][0], Math.min(LIMITS[k][1], v)));
+
+  let phase = 'hold';
+  let phaseStart = performance.now();
+  let i = 0;
+
+  log((reverse ? '→ 倒放' : '→ 回放') + '：' + seq.length + ' 帧 · ' + period + ' ms · kp=' +
+      kpPlay + ' kd=' + kdPlay + '；先保持 ' + (holdMs / 1000) + ' s 再走');
+
+  function sendHold() {
+    for (let k = 0; k < NJ; k++) {
+      const v = Math.max(LIMITS[k][0], Math.min(LIMITS[k][1], holdPos[k]));
+      targets[k] = v;
+      els[k].range.value = v;
+      els[k].num.value = v.toFixed(3);
+    }
+    sendAllTargets();
+  }
+
+  playTimer = setInterval(() => {
+    /* ---- ① 保持阶段：目标固定在当前姿态，只出力矩 ---- */
+    if (phase === 'hold') {
+      sendHold();
+      if ((performance.now() - phaseStart) >= holdMs) {
+        phase = 'lead';
+        phaseStart = performance.now();
+        log('  保持完成，开始对齐｜J4力矩=' + fwTorJ4.toFixed(2) + ' N·m');
+      }
+      return;
+    }
+
+    /* ---- ② 对齐阶段 ---- */
+    if (phase === 'lead') {
+      const a = Math.min(1, (performance.now() - phaseStart) / leadMs);
+      const s = a * a * (3 - 2 * a);
+      for (let k = 0; k < NJ; k++) {
+        const v = holdPos[k] + (leadTo[k] - holdPos[k]) * s;
+        targets[k] = v;
+        els[k].range.value = v;
+        els[k].num.value = v.toFixed(3);
+      }
+      sendAllTargets();
+      if (a >= 1) {
+        phase = 'play';
+        i = 0;
+        log('  开始播放｜模式=' + $('mode').textContent + ' kp=' + $('kpNum').value +
+            ' J4力矩=' + fwTorJ4.toFixed(2) + ' N·m');
+      }
+      return;
+    }
+
+    /* ---- ③ 按帧播放 ---- */
+    if (i >= seq.length) { stopPlay('完成'); return; }
+    const q = seq[i++];
+    for (let k = 0; k < NJ; k++) {
+      let v = Math.max(LIMITS[k][0], Math.min(LIMITS[k][1], q[k] || 0));
+      const dv = v - targets[k];
+      if (dv > 0.25) v = targets[k] + 0.25;
+      else if (dv < -0.25) v = targets[k] - 0.25;
+      targets[k] = v;
+      els[k].range.value = v;
+      els[k].num.value = v.toFixed(3);
+    }
+    sendAllTargets();
+    if ((i % 25) === 0) {
+      log('  第 ' + i + '/' + seq.length + ' 帧 → ' + q.slice(0, 4).map(v => v.toFixed(2)).join(' '));
+    }
+  }, period);
+}
+
+function stopPlay(reason) {
+  if (playTimer) { clearInterval(playTimer); playTimer = null; }
+  $('btnPlayTeach').classList.remove('active');
+  $('btnPlayTeachRev').classList.remove('active');
+  log('→ 播放停止' + (reason ? '：' + reason : ''));
+}
+
+$('btnPlayTeach').onclick = () => playSequence(false);
+$('btnPlayTeachRev').onclick = () => playSequence(true);
+$('btnStopTeach').onclick = () => {
+  teaching = false;
+  liveCapture = false;
+  manualRequested = false;
+  send2('M');
+  send2('G ' + $('kpNum').value + ' ' + $('kdNum').value);
+  $('btnTeach').textContent = '开始示教';
+  $('btnTeach').classList.remove('active');
+  stopPlay('');
+  log('→ 已停止');
+};
+
+$('btnClearTeach').onclick = () => {
+  if (!confirm('清空动作 ' + actions[curSlot].name + '？')) return;
+  fileFrames = [];
+  saveSlot();
+  renderFrameList();
+  renderSlots();
+  log('→ 已清空动作 ' + actions[curSlot].name);
+};
+
+$('btnDelAction').onclick = () => {
+  if (actions.length <= 1) { log('⚠ 至少要保留一个动作'); return; }
+  if (!confirm('删除动作 ' + actions[curSlot].name + '？')) return;
+  const name = actions[curSlot].name;
+  actions.splice(curSlot, 1);
+  curSlot = Math.max(0, curSlot - 1);
+  loadSlot(curSlot);
+  saveActions();
+  renderSlots();
+  log('→ 已删除动作 ' + name);
+};
+
+$('btnTrim').onclick = () => {
+  const a = parseInt($('trimFrom').value) || 0;
+  const b = parseInt($('trimTo').value) || 0;
+  if (b <= a || a >= fileFrames.length) { log('⚠ 帧范围无效'); return; }
+  fileFrames = fileFrames.slice(a, Math.min(b + 1, fileFrames.length));
+  saveSlot();
+  renderFrameList();
+  renderSlots();
+  log('→ 裁剪完成，剩余 ' + fileFrames.length + ' 帧');
+};
+
+$('btnSpeed').onclick = () => {
+  filePeriod = Math.max(10, Math.min(200, parseInt($('teachPeriod').value) || 20));
+  saveSlot();
+  renderSlots();
+  log('→ 帧间隔 ' + filePeriod + ' ms');
+};
+
+function renderFrameList() {
+  /* 面板里不再显示长列表，只更新那一行摘要；弹窗开着就同步刷新弹窗 */
+  const t = $('teachInfo');
+  if (t) {
+    const a = actions[curSlot];
+    t.textContent = '动作 ' + (a ? a.name : '-') + '：' +
+      (fileFrames.length ? (fileFrames.length + ' 帧 · ' + filePeriod + ' ms') : '未录制');
+  }
+  const modal = $('frameModal');
+  if (modal && modal.classList.contains('show')) renderModal();
+}
+
+function toggleFrameEdit(row, idx) {
+  if (row.classList.contains('edit')) { renderFrameList(); return; }
+  const fr = fileFrames[idx];
+  row.classList.add('edit');
+  row.innerHTML = '<b>#' + idx + '</b>';
+  for (let i = 0; i < NJ; i++) {
+    const inp = document.createElement('input');
+    inp.type = 'number'; inp.step = '0.001'; inp.value = fr[i].toFixed(3);
+    inp.onchange = () => { fileFrames[idx][i] = parseFloat(inp.value) || 0; inp.style.borderColor = '#2f9c5a'; };
+    row.appendChild(inp);
+  }
+  const ok = document.createElement('button');
+  ok.textContent = '完成';
+  ok.style.cssText = 'margin-left:auto;padding:1px 8px;font-size:11px';
+  ok.onclick = (e) => { e.stopPropagation(); saveSlot(); log('→ 已修改第 ' + idx + ' 帧'); renderFrameList(); };
+  row.appendChild(ok);
+}
+
+
+
+
+/* ---------- 补回缺失的按钮处理 ---------- */
+
+/* 补偿模式：kp=0，只出重力力矩，可手推 */
+let compMode = false;
+$('btnComp').onclick = () => {
+  compMode = !compMode;
+  $('btnComp').classList.toggle('active', compMode);
+  freezePose();
+  if (compMode) {
+    manualRequested = false;
+    $('btnManual').classList.remove('active');
+    $('btnFollow').classList.remove('active');
+    $('mode').textContent = '重力补偿';
+    send2('N ' + parseFloat($('ffScale').value).toFixed(2));
+    send2('W 1');
+    send2('O');
+    log('→ 重力补偿模式：手臂失重，可以手推');
+  } else {
+    $('mode').textContent = '手动';
+    send2('M');
+    send2('G ' + $('kpNum').value + ' ' + $('kdNum').value);
+    log('→ 退出重力补偿模式');
+  }
+};
+
+
+$('btnZero').onclick = () => {
+  if (!confirm('把当前姿态记成零点？')) return;
+  send2('Z');
+  log('→ 已置零（当前位置 = 0）');
+};
+
+
+/* kp/kd 滑块与输入框双向联动 */
+function linkGain(rangeId, numId) {
+  const r = $(rangeId), n = $(numId);
+  if (!r || !n) return;
+  r.oninput = () => { n.value = parseFloat(r.value).toFixed(2); };
+  n.onchange = () => {
+    let v = parseFloat(n.value);
+    if (!isFinite(v)) v = 0;
+    v = Math.max(parseFloat(n.min), Math.min(parseFloat(n.max), v));
+    n.value = v.toFixed(2);
+    r.value = v;
+  };
+}
+linkGain('kpRange', 'kpNum');
+linkGain('kdRange', 'kdNum');
+
+$('btnGain').onclick = () => {
+  const kp = $('kpNum').value, kd = $('kdNum').value;
+  send2('G ' + kp + ' ' + kd);
+  log('→ 已下发增益 kp=' + kp + ' kd=' + kd + '（固件会回报确认）');
+  setTimeout(() => log('  固件当前：kp=' + fwKp.toFixed(2) + ' kd=' + fwKd.toFixed(2)), 500);
+};
+
+$('btnSendAll').onclick = () => {
+  ensureManual();
+  sendAllTargets();
+  log('→ 已发送全部目标角');
+};
+
+$('btnSyncAll').onclick = () => {
+  for (let i = 0; i < NJ; i++) setTarget(i, actual[i]);
+  sendAllTargets();
+  log('→ 目标已同步到当前角度');
+};
+
+$('btnZeroTargets').onclick = () => {
+  for (let i = 0; i < NJ; i++) setTarget(i, 0);
+  sendAllTargets();
+  log('→ 目标已清零');
+};
+
+if ($('btnCal')) {
+  $('btnCal').onclick = () => { send('C'); log('→ 采一个重力标定样本'); };
+}
+if ($('btnExportKeys')) {
+  $('btnExportKeys').onclick = () => {
+    const blob = new Blob([JSON.stringify({ keys: keys }, null, 1)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'keyframes.json';
+    a.click();
+    URL.revokeObjectURL(a.href);
+    log('→ 已导出关键帧');
+  };
+}
+if ($('btnImportKeys')) {
+  $('btnImportKeys').onclick = () => $('fileImport').click();
+}
+if ($('fileImport')) {
+  $('fileImport').onchange = (e) => {
+    const f0 = e.target.files[0];
+    if (!f0) return;
+    const rd = new FileReader();
+    rd.onload = () => {
+      try {
+        const o = JSON.parse(rd.result);
+        keys = (Array.isArray(o) ? o : o.keys).map(r => r.slice(0, NJ));
+        saveKeys(); renderKeys();
+        log('→ 已导入 ' + keys.length + ' 个关键帧');
+      } catch (err) { log('⚠ 导入失败：' + err.message); }
+    };
+    rd.readAsText(f0);
+    e.target.value = '';
+  };
+}
+
+/* ================= 关键帧（手动姿态序列） ================= */
+const KF_KEY = 'arm_keys_v1';
+const POSE_KEY = 'arm_poses_v1';
+let keys = [];
+let kfTimer = null;
+
+function saveKeys() { localStorage.setItem(KF_KEY, JSON.stringify(keys)); }
+function loadKeys() {
+  try { keys = JSON.parse(localStorage.getItem(KF_KEY)) || []; } catch (e) { keys = []; }
+}
+function loadPoses() {
+  try { return JSON.parse(localStorage.getItem(POSE_KEY)) || {}; } catch (e) { return {}; }
+}
+function savePoses(o) { localStorage.setItem(POSE_KEY, JSON.stringify(o)); }
+
+function renderPoses() {
+  const list = $('poseList');
+  if (!list) return;
+  const poses = loadPoses();
+  const names = Object.keys(poses);
+  list.innerHTML = '';
+  if (!names.length) { list.innerHTML = '<div class="hint">还没有保存的姿态</div>'; return; }
+  names.forEach((name) => {
+    const div = document.createElement('div');
+    div.className = 'pose';
+    div.innerHTML = `<span>${name}</span><button data-act="go">用</button><button data-act="del">×</button>`;
+    div.querySelector('[data-act=go]').onclick = () => {
+      const p = poses[name];
+      for (let i = 0; i < NJ; i++) setTarget(i, p[i]);
+      ensureManual();
+      sendAllTargets();
+      log('→ 应用姿态「' + name + '」');
+    };
+    div.querySelector('[data-act=del]').onclick = () => {
+      const o = loadPoses(); delete o[name]; savePoses(o); renderPoses();
+    };
+    list.appendChild(div);
+  });
+}
+
+function renderKeys() {
+  const list = $('keyList');
+  if (!list) return;
+  list.innerHTML = '';
+  if (!keys.length) {
+    list.innerHTML = '<div class="hint">还没有关键帧</div>';
+    if ($('playStatus')) $('playStatus').textContent = '没有关键帧';
+    return;
+  }
+  keys.forEach((k, idx) => {
+    const div = document.createElement('div');
+    div.className = 'pose';
+    div.innerHTML = `<span>#${idx + 1}　${k.map(v => v.toFixed(2)).join(' ')}</span>` +
+                    `<button data-act="go">跳</button><button data-act="del">×</button>`;
+    div.querySelector('[data-act=go]').onclick = () => {
+      ensureManual();
+      for (let i = 0; i < NJ; i++) setTarget(i, k[i]);
+      sendAllTargets();
+    };
+    div.querySelector('[data-act=del]').onclick = () => { keys.splice(idx, 1); saveKeys(); renderKeys(); };
+    list.appendChild(div);
+  });
+  if ($('playStatus')) $('playStatus').textContent = '共 ' + keys.length + ' 个关键帧';
+}
+
+function interruptPlay() {
+  if (kfTimer) { clearInterval(kfTimer); kfTimer = null; }
+  if (playTimer) { clearInterval(playTimer); playTimer = null; }
+  const bp = $('btnPlayTeach'); if (bp) bp.classList.remove('active');
+  const br = $('btnPlayTeachRev'); if (br) br.classList.remove('active');
+}
+
+if ($('btnCapture')) {
+  $('btnCapture').onclick = () => {
+    ensureManual();
+    const k = (typeof alive === 'function' && alive() ? actual : targets).slice();
+    keys.push(k); saveKeys(); renderKeys();
+    log('→ 记录关键帧 #' + keys.length);
+  };
+}
+if ($('btnClearKeys')) {
+  $('btnClearKeys').onclick = () => { keys = []; saveKeys(); renderKeys(); log('→ 已清空关键帧'); };
+}
+if ($('btnSavePose')) {
+  $('btnSavePose').onclick = () => {
+    const name = ($('poseName').value || '').trim() || ('姿态 ' + new Date().toLocaleTimeString());
+    const poses = loadPoses();
+    poses[name] = targets.slice();
+    savePoses(poses); $('poseName').value = ''; renderPoses();
+    log('→ 已保存姿态「' + name + '」');
+  };
+}
+
+function playKeys(reverse) {
+  if (keys.length < 2) { log('⚠ 关键帧不足'); return; }
+  if (kfTimer) { log('⚠ 关键帧正在播放'); return; }
+  if (playTimer) interruptPlay();
+
+  const seg = Math.max(200, parseInt($('segMs').value) || 1500);
+  const seq = reverse ? keys.slice().reverse() : keys;
+  /* 明确切手动 + 给增益 */
+  manualRequested = true;
+  send2('M');
+  send2('G ' + $('kpNum').value + ' ' + $('kdNum').value);
+  applyModeUi(true);
+
+  const startPose = targets.slice();     /* 第 1 段从这里出发 */
+  const t0 = performance.now();
+
+  log((reverse ? '→ 倒放' : '→ 播放') + ' 关键帧：' + seq.length + ' 个，每段 ' + seg + ' ms');
+
+  kfTimer = setInterval(() => {
+    const el = performance.now() - t0;
+    const idx = Math.floor(el / seg);
+
+    if (idx >= seq.length) {
+      interruptPlay();
+      log('→ 关键帧播放完成');
+      return;
+    }
+
+    const a = Math.min(1, (el - idx * seg) / seg);
+    const s = a * a * (3 - 2 * a);                       /* 缓入缓出 */
+    const from = (idx === 0) ? startPose : seq[idx - 1]; /* 每段的真正起点 */
+    const to = seq[idx];
+
+    for (let k = 0; k < NJ; k++) {
+      const v = from[k] + (to[k] - from[k]) * s;
+      targets[k] = v;
+      els[k].range.value = v;
+      els[k].num.value = v.toFixed(3);
+    }
+    sendAllTargets();
+  }, 20);
+}
+
+if ($('btnPlay')) $('btnPlay').onclick = () => playKeys(false);
+if ($('btnRev')) $('btnRev').onclick = () => playKeys(true);
+if ($('btnStopPlay')) $('btnStopPlay').onclick = () => { interruptPlay(); log('→ 已停止'); };
+
+
+
+/* ---------- 查看 / 编辑动作数据 ---------- */
+function renderModal() {
+  const box = $('modalList');
+  if (!box) return;
+  box.innerHTML = '';
+  if (!fileFrames.length) {
+    box.innerHTML = '<div class="hint" style="padding:10px">当前动作没有数据，先示教录制一个</div>';
+    return;
+  }
+  fileFrames.forEach((fr, i) => {
+    const row = document.createElement('div');
+    row.className = 'frow';
+    row.innerHTML = '<b>#' + i + '</b>';
+    for (let k = 0; k < NJ; k++) {
+      const inp = document.createElement('input');
+      inp.type = 'number';
+      inp.step = '0.001';
+      inp.value = fr[k].toFixed(3);
+      inp.onchange = () => {
+        fileFrames[i][k] = parseFloat(inp.value) || 0;
+        inp.style.borderColor = '#2f9c5a';
+        saveSlot();
+      };
+      row.appendChild(inp);
+    }
+    const del = document.createElement('button');
+    del.textContent = '×';
+    del.style.cssText = 'margin-left:auto;padding:1px 8px;font-size:12px';
+    del.onclick = () => { fileFrames.splice(i, 1); saveSlot(); renderModal(); renderFrameList(); renderSlots(); };
+    row.appendChild(del);
+    box.appendChild(row);
+  });
+}
+
+
+/* 手动平滑当前轨迹（每次再做一遍） */
+$('btnSmooth').onclick = () => {
+  if (fileFrames.length < 3) { log('⚠ 帧数太少'); return; }
+  fileFrames = smoothTrajectory(fileFrames, 2);
+  saveSlot();
+  renderFrameList();
+  log('→ 已平滑轨迹（' + fileFrames.length + ' 帧）');
+};
+
+$('btnViewFrames').onclick = () => {
+  const a = actions[curSlot];
+  $('modalTitle').textContent = '动作 ' + (a ? a.name : '-') + ' 数据';
+  $('modalInfo').textContent = fileFrames.length + ' 帧 · ' + filePeriod + ' ms/帧';
+  $('frameModal').classList.add('show');
+  renderModal();
+};
+
+$('btnCloseModal').onclick = () => {
+  $('frameModal').classList.remove('show');
+  renderFrameList();
+  renderSlots();
+};
+
+$('frameModal').onclick = (e) => {
+  if (e.target.id === 'frameModal') $('btnCloseModal').click();
+};
+
+
+/* ---------- 启动自检：缺元素/缺函数直接打日志 ---------- */
+function selfTest() {
+  const ids = ['joints','btnSendAll','btnSyncAll','btnZeroTargets','btnFollow','btnManual',
+               'btnEnable','btnDisable','btnRelease','btnZero','btnComp',
+               'online','mode','kpRange','kpNum','kdRange','kdNum','btnGain',
+               'poseName','btnSavePose','poseList','btnCapture','btnClearKeys','keyList',
+               'segMs','chkLoop','btnPlay','btnRev','btnStopPlay','playStatus',
+               'btnExportKeys','btnImportKeys','fileImport','slotRow','btnTeach','btnPlayTeach',
+               'btnPlayTeachRev','btnStopTeach','btnClearTeach','btnDelAction','trimFrom','trimTo',
+               'btnTrim','teachPeriod','btnSpeed','btnViewFrames','teachInfo',
+               'frameModal','modalTitle','modalInfo','btnCloseModal','modalList','log',
+               'btnConnect','btnDisconnect','portInfo','dot','btnCal'];
+  const miss = ids.filter(id => !document.getElementById(id));
+  if (miss.length) log('⚠ 缺少元素：' + miss.join(', '));
+  else log('✓ 界面元素自检通过（' + ids.length + ' 个）');
+}
+
+
+
+/* 刷新后浏览器会恢复滑块位置，但数字框/内部目标还是 0 —— 这里统一一次 */
+function syncSlidersOnLoad() {
+  for (let i = 0; i < NJ; i++) {
+    let v = parseFloat(els[i].range.value);
+    if (!isFinite(v)) v = 0;
+    v = Math.max(LIMITS[i][0], Math.min(LIMITS[i][1], v));
+    els[i].range.value = v;
+    els[i].num.value = v.toFixed(3);
+    targets[i] = v;
+  }
+}
+
+
+/* 轨迹平滑：二项式滤波 [1 2 1]/4，前后各做一遍（零相位，不滞后） */
+function smoothTrajectory(frames, passes) {
+  if (!frames || frames.length < 3) return frames;
+  let cur = frames.map(r => r.slice());
+  for (let p = 0; p < (passes || 2); p++) {
+    const next = cur.map(r => r.slice());
+    for (let i = 1; i < cur.length - 1; i++) {
+      for (let k = 0; k < NJ; k++) {
+        next[i][k] = (cur[i - 1][k] + 2 * cur[i][k] + cur[i + 1][k]) * 0.25;
+      }
+    }
+    cur = next;
+  }
+  return cur;
+}
+
+/* ================= 启动 ================= */
+try {
+  syncSlidersOnLoad();
+  loadSlot(curSlot);
+  renderSlots();
+  renderPoses();
+  loadKeys();
+  renderKeys();
+  log('就绪（版本 v1213-1334）。点「连接串口」选择设备（115200）。');
+} catch (e) {
+  /* 用原生 DOM 写错误，避免 log 本身出问题 */
+  const box = document.getElementById('log');
+  if (box) box.textContent = '⚠ 启动失败：' + e.message + '\n' + (e.stack || '');
+}
+window.addEventListener('beforeunload', () => { try { port && port.close(); } catch (e) {} });
+</script>
+</body>
+</html>

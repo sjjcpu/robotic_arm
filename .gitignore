@@ -1,0 +1,28 @@
+# ---------- 编译产物 ----------
+cmake-build-*/
+build/
+*.o
+*.obj
+*.a
+*.elf
+*.bin
+*.hex
+*.map
+*.su
+*.list
+*.d
+
+# ---------- IDE / 编辑器 ----------
+.idea/
+.vscode/
+*.ioc.bak
+*.swp
+
+# ---------- 系统文件 ----------
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# ---------- 备份 ----------
+*.bak
+*.orig
