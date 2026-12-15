@@ -27,22 +27,11 @@ extern "C" {
 #define MOTOR_KP_MAX 500.0f
 #define MOTOR_KD_MAX 5.0f
 
-/** 默认反馈超时：超过这个时间没收到帧就判掉线 */
-/**
- * 掉线判定开关。
- *
- * 1 = 超时没反馈就判 FAULT 并下发失能
- * 0 = 不判掉线（电机层照常按周期发帧，界面用在线位图看谁没响应）
- *
- * 调试/上位机控制时建议 0：避免掉线判定把电机反复失能、日志刷屏。
- */
-#define MOTOR_FAULT_DETECT_ENABLE 0
-
-#define MOTOR_RX_TIMEOUT_MS 100u
-
-/** 使能后的保护宽限期：这段时间内不因 fault!=1 判故障（旧反馈还没刷新） */
-#define MOTOR_RUN_GRACE_MS 800u
-
+/* No automatic re-enable. Never refresh last_rx_ms on transmit. */
+#define MOTOR_RX_TIMEOUT_MS 40u
+#define MOTOR_RUN_GRACE_MS 150u
+bool Motor_Fresh(uint8_t idx, uint32_t now_ms);
+bool Motor_Confirmed(uint8_t idx, uint32_t now_ms);
 /**
  * 位置映射区间：**每台电机各自对称**，即 [-pos_max, +pos_max]。
  *
@@ -68,7 +57,7 @@ typedef enum {
 typedef struct {
     can_bus_t bus;  /**< 挂在哪一路 CAN：CAN_BUS_1(P7) / CAN_BUS_2(P8) */
     uint8_t can_id; /**< 控制帧 ID（即上位机里的 CAN ID） */
-    uint8_t rsp_id; /**< 反馈帧 ID（即上位机里的 Master ID）；0 = 接受任意 */
+    uint8_t rsp_id; /**< Exact feedback CAN ID (Master ID), including ID 0. */
 
     float pos_max; /**< rad   —— 位置映射上限 */
     float vel_max; /**< rad/s —— 速度映射半幅 */

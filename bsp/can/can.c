@@ -37,6 +37,14 @@ void can_init(can_bus_t bus)
         return;
     }
 
+    /* HAL computes exclusive end addresses before either bus is started.
+     * Refuse overlapping RAM even after a CubeMX regeneration. */
+    if (hfdcan1.msgRam.StandardFilterSA < hfdcan2.msgRam.EndAddress &&
+        hfdcan2.msgRam.StandardFilterSA < hfdcan1.msgRam.EndAddress) {
+        Error_Handler();
+        return;
+    }
+
     /* 掩码全 0 = 接收总线上所有标准帧；属于谁由上层按 ID 分发 */
     filter.IdType = FDCAN_STANDARD_ID;
     filter.FilterIndex = 0;
@@ -44,13 +52,13 @@ void can_init(can_bus_t bus)
     filter.FilterConfig = FDCAN_FILTER_TO_RXFIFO0;
     filter.FilterID1 = 0x000;
     filter.FilterID2 = 0x000;
-    (void)HAL_FDCAN_ConfigFilter(h, &filter);
+    if (HAL_FDCAN_ConfigFilter(h, &filter) != HAL_OK) Error_Handler();
 
-    (void)HAL_FDCAN_ConfigGlobalFilter(h,
+    if (HAL_FDCAN_ConfigGlobalFilter(h,
                                        FDCAN_ACCEPT_IN_RX_FIFO0, FDCAN_ACCEPT_IN_RX_FIFO0,
-                                       FDCAN_REJECT_REMOTE, FDCAN_REJECT_REMOTE);
+                                       FDCAN_REJECT_REMOTE, FDCAN_REJECT_REMOTE) != HAL_OK) Error_Handler();
 
-    (void)HAL_FDCAN_Start(h);
+    if (HAL_FDCAN_Start(h) != HAL_OK) Error_Handler();
 }
 
 /**
@@ -107,7 +115,7 @@ bool can_receive(can_bus_t bus, can_frame_t *frame)
         return false;
     }
 
-    if (HAL_FDCAN_GetRxFifoFillLevel(h, FDCAN_RX_FIFO0) ==  + 0u) {
+    if (HAL_FDCAN_GetRxFifoFillLevel(h, FDCAN_RX_FIFO0) == 0u) {
         return false;
     }
 

@@ -166,7 +166,9 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
 void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart)
 {
     if (huart->Instance == USART1) {
+        s_rx_overflow++;
         __HAL_UART_CLEAR_OREFLAG(huart);
         (void)HAL_UART_Receive_IT(&huart1, &s_rx_byte, 1u);
     }
 }
+uint32_t uart_rx_errors(void) { return s_rx_overflow; }

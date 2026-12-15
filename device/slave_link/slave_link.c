@@ -15,6 +15,7 @@ static uint8_t s_count = 0u;
 static uint32_t s_last_ms = 0u;
 static uint32_t s_frames = 0u;
 static uint32_t s_errors = 0u;
+static uint8_t s_seq;
 static bool s_ever_rx = false;
 
 /** 解析缓冲 */
@@ -25,7 +26,7 @@ static uint8_t s_state = 0u; /* 0=找 A5，1=找 5A，2=收整帧 */
 /**
  * @brief CRC16-CCITT（多项式 0x1021，初值 0xFFFF）。
  */
-static uint16_t SlaveLink_Crc16(const uint8_t *data, uint16_t len)
+uint16_t SlaveLink_Crc16(const uint8_t *data, uint16_t len)
 {
     uint16_t crc = 0xFFFFu;
 
@@ -53,7 +54,7 @@ static void SlaveLink_HandleFrame(uint32_t now_ms)
     uint16_t crc_rx;
     uint16_t crc_calc;
 
-    if ((s_buf[2] != SLAVE_LINK_VERSION) || (n == 0u) || (n > SLAVE_LINK_MAX_JOINTS)) {
+    if ((s_buf[2] != SLAVE_LINK_VERSION) || (n != SLAVE_LINK_MAX_JOINTS)) {
         s_errors++;
         return;
     }
@@ -66,6 +67,12 @@ static void SlaveLink_HandleFrame(uint32_t now_ms)
         return;
     }
 
+    const uint8_t delta = (uint8_t)(s_buf[4] - s_seq);
+    if ((s_ever_rx && delta == 0u) || (SlaveLink_IsAlive(now_ms) && delta >= 128u)) {
+        s_errors++;
+        return;
+    }
+    s_seq = s_buf[4];
     for (uint8_t j = 0u; j < n; j++) {
         const int16_t raw = (int16_t)((uint16_t)s_buf[5u + (2u * j)] |
                                       ((uint16_t)s_buf[6u + (2u * j)] << 8));
@@ -93,6 +100,8 @@ void SlaveLink_Init(void)
 
     uart_rx_start();
 }
+
+void SlaveLink_ResetParser(void) { s_state = 0; s_len = 0; }
 
 void SlaveLink_Feed(uint8_t b, uint32_t now_ms)
 {

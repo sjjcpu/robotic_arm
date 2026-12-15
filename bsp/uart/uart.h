@@ -54,6 +54,7 @@ uint32_t uart_dma_tx_count(void);
  * @note 需要在 CubeMX 里使能 USART1 全局中断（本工程已使能）。
  */
 void uart_rx_start(void);
+uint32_t uart_rx_errors(void);
 
 /**
  * @brief 从环形缓冲取数据（非阻塞）。

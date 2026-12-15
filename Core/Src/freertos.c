@@ -52,7 +52,7 @@
 osThreadId_t motorHandle;
 const osThreadAttr_t motor_attributes = {
   .name = "motor",
-  .stack_size = 256 * 4,
+  .stack_size = 1024 * 4,
   .priority = (osPriority_t) osPriorityHigh,
 };
 /* Definitions for print */

@@ -51,6 +51,8 @@ extern "C" {
 
 /** @brief 初始化接收（启动串口中断）。 */
 void SlaveLink_Init(void);
+void SlaveLink_ResetParser(void);
+uint16_t SlaveLink_Crc16(const uint8_t *data, uint16_t len);
 
 /**
  * @brief 解析收到的字节（放进 1 kHz 循环里调，非阻塞）。

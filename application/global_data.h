@@ -35,10 +35,10 @@ extern joint_t g_joint_j1; /**< J1 底座回转  8009P  CAN1 ID1  PMAX 12.5   VM
 extern joint_t g_joint_j2; /**< J2 大臂俯仰  6248P  CAN2 ID1  PMAX 12.5   VMAX 20  TMAX 90 */
 extern joint_t g_joint_j3; /**< J3 小臂俯仰  4340   CAN2 ID2  PMAX 12.5   VMAX 10  TMAX 28 */
 extern joint_t g_joint_j4; /**< J4 腕部回转  4340   CAN2 ID3  PMAX 12.5   VMAX 30  TMAX 10 */
-extern joint_t g_joint_j5; /**< J5 腕部俯仰  4310   CAN2 ID4  PMAX 12.566 VMAX 100 TMAX 5  */
-extern joint_t g_joint_j6; /**< J6 腕部翻转  4310   CAN2 ID5  PMAX 12.566 VMAX 100 TMAX 5  */
-extern joint_t g_joint_j7; /**< J7 末端自转  4310   CAN2 ID6  PMAX 12.566 VMAX 100 TMAX 5  */
-extern joint_t g_joint_ee; /**< 末端执行器   4310   CAN2 ID7  PMAX 12.566 VMAX 100 TMAX 5  */
+extern joint_t g_joint_j5; /**< J5 腕部俯仰  4310   CAN2 ID4  PMAX 12.5   VMAX 10  TMAX 28  */
+extern joint_t g_joint_j6; /**< J6 腕部翻转  4310   CAN2 ID5  PMAX 12.5   VMAX 10  TMAX 28  */
+extern joint_t g_joint_j7; /**< J7 末端自转  4310   CAN2 ID6  PMAX 12.5   VMAX 10  TMAX 28  */
+extern joint_t g_joint_ee; /**< 末端执行器   4310   CAN2 ID7  PMAX 12.5   VMAX 10  TMAX 28  */
 
 /**
  * 关节指针表，按 JOINT_* 顺序排列。

@@ -47,7 +47,7 @@
  *
  *   bus       : CAN_BUS_1 = P7 电机口 / CAN_BUS_2 = P8 电机口
  *   can_id    : 上位机里的 CAN ID
- *   rsp_id    : 上位机里的 Master ID（0 表示接受任意帧 ID）
+ *   rsp_id    : Exact Master ID, including 0
  *   pos/vel/tor_max : 必须与上位机读到的 PMAX / VMAX / TMAX 完全一致
  *   period_ms : 发送周期，1=1kHz / 2=500Hz / 4=250Hz
  *
@@ -58,7 +58,7 @@
  */
 static const motor_cfg_t K_CFG[MOTOR_NUM] = {
     /*  总线         CAN_ID  MST_ID   PMAX      VMAX     TMAX   周期ms */
-    { CAN_BUS_1, 1u, 0x11u, 12.500f,  45.0f,  54.0f, 2u }, /* J1 8009P */
+    { CAN_BUS_1, 1u, 0x00u, 12.500f,  45.0f,  54.0f, 2u }, /* J1 8009P, observed feedback ID 0x000 */
     { CAN_BUS_2, 1u, 0x11u, 12.500f,  20.0f,  90.0f, 2u }, /* J2 6248P */
     { CAN_BUS_2, 2u, 0x12u, 12.500f,  10.0f,  28.0f, 2u }, /* J3 实测 ID 0x2 / 12.5 10 28 */
     { CAN_BUS_2, 3u, 0x13u, 12.500f,  30.0f,  10.0f, 2u }, /* J4 ID 0x3，参数待实测 */
@@ -85,8 +85,10 @@ static bool s_inited = false;
 /** 故障提示只打一次 */
 static bool s_fault_reported[MOTOR_NUM];
 
-/** 驱动器报告"失能"的起始时刻（0 = 没失能），用于自动重新使能 */
-static uint32_t s_disabled_since[MOTOR_NUM];
+static uint32_t s_enable_rx[MOTOR_NUM];
+static bool s_confirmed[MOTOR_NUM];
+static bool s_disable_pending[MOTOR_NUM];
+static uint8_t s_tx_misses[MOTOR_NUM];
 
 /* ---- 调试：抓取每台电机最后一帧原始数据 ---- */
 volatile uint8_t  g_raw_dbg[MOTOR_NUM][8];
@@ -241,7 +243,7 @@ static void Motor_OnFrame(uint8_t bus, uint32_t id, const uint8_t *data, uint8_t
     uint16_t vel_u;
     uint16_t tor_u;
 
-    if ((data == 0) || (len < 8u)) {
+    if ((data == 0) || (len != 8u)) {
         return;
     }
 
@@ -252,8 +254,8 @@ static void Motor_OnFrame(uint8_t bus, uint32_t id, const uint8_t *data, uint8_t
             continue; /* 不是这条总线上的电机 */
         }
 
-        /* rsp_id 为 0 表示接受任意帧 ID，只靠 D0 低 4 位区分 */
-        if ((m->rsp_id != 0u) && ((id & 0xFFu) != (uint32_t)m->rsp_id)) {
+        /* Exact response ID plus payload motor ID */
+        if (id != (uint32_t)m->rsp_id) {
             continue;
         }
 
@@ -445,7 +447,7 @@ bool Motor_Enable(uint8_t idx, uint32_t now_ms)
 
     m = &s_motor[idx];
 
-    if (m->rx_count == 0u) {
+    if (m->state == MOTOR_STATE_RUN || !Motor_Fresh(idx, now_ms) || m->fault != 0u || s_disable_pending[idx]) {
         return false; /* 没反馈不许使能 */
     }
 
@@ -459,7 +461,9 @@ bool Motor_Enable(uint8_t idx, uint32_t now_ms)
     }
 
     m->state = MOTOR_STATE_RUN;
-    m->last_rx_ms = now_ms;
+    s_enable_rx[idx] = m->rx_count;
+    s_confirmed[idx] = false;
+    s_tx_misses[idx] = 0u;
     m->last_send_ms = now_ms;
     m->run_start_ms = now_ms;
 
@@ -476,10 +480,12 @@ void Motor_Disable(uint8_t idx)
         return;
     }
 
-    if (s_motor[idx].state == MOTOR_STATE_RUN) {
+    if (s_motor[idx].state == MOTOR_STATE_RUN || s_motor[idx].fault == 1u) {
+        s_disable_pending[idx] = true;
         (void)Motor_SendCmd(idx, MOTOR_CMD_DISABLE);
     }
 
+    s_confirmed[idx] = false;
     s_motor[idx].state = MOTOR_STATE_IDLE;
 }
 
@@ -509,16 +515,9 @@ uint8_t Motor_EnableAll(uint32_t now_ms)
     for (uint8_t i = 0u; i < MOTOR_NUM; i++) {
         motor_t *m = &s_motor[i];
 
-        /* 跳过规则：
-           · 没反馈（rx_count = 0）        → 不能使能
-           · 真故障（ERR = 2~D）           → 先清故障
-           · 已使能且健康（RUN 且 ERR=1）  → 不用重复发
-           注意：state 是 RUN 但 ERR=0（驱动器自己失能了）→ 要重新使能 */
-        if ((m->rx_count == 0u) ||
-            ((m->fault != 0u) && (m->fault != 1u)) ||
-            ((m->state == MOTOR_STATE_RUN) && (m->fault == 1u))) {
-              continue;
-          }
+        if (m->state == MOTOR_STATE_RUN || m->fault != 0u || !Motor_Fresh(i, now_ms)) {
+            continue;
+        }
         m->cmd_kp = 0.0f;
         m->cmd_kd = 0.0f;
         m->cmd_tor = 0.0f;
@@ -590,7 +589,8 @@ bool Motor_SetZero(uint8_t idx)
         return false;
     }
 
-    if (!Motor_SendCmd(idx, MOTOR_CMD_SET_ZERO)) {
+    if (s_motor[idx].state == MOTOR_STATE_RUN || s_motor[idx].fault != 0u ||
+        !Motor_Fresh(idx, HAL_GetTick()) || !Motor_SendCmd(idx, MOTOR_CMD_SET_ZERO)) {
         return false;
     }
 
@@ -674,83 +674,62 @@ void Motor_SetMit(uint8_t idx, float pos, float vel, float kp, float kd, float t
  * @brief 逐台健康检查 + 按各自周期下发（1 kHz 调用）。
  * @param now_ms 当前时刻
  */
+bool Motor_Fresh(uint8_t idx, uint32_t now_ms)
+{
+    return idx < MOTOR_NUM && s_motor[idx].rx_count != 0u &&
+           now_ms - s_motor[idx].last_rx_ms <= MOTOR_RX_TIMEOUT_MS;
+}
+
+bool Motor_Confirmed(uint8_t idx, uint32_t now_ms)
+{
+    if (!Motor_Fresh(idx, now_ms)) return false;
+    const motor_t *m = &s_motor[idx];
+    return m->state == MOTOR_STATE_RUN && m->fault == 1u &&
+           m->rx_count != s_enable_rx[idx];
+}
+
 void Motor_Update(uint32_t now_ms)
 {
-    for (uint8_t i = 0u; i < MOTOR_NUM; i++) {
+    for (uint8_t i = 0; i < MOTOR_NUM; ++i) {
         motor_t *m = &s_motor[i];
-
-        /* ---- 健康检查（可用 MOTOR_FAULT_DETECT_ENABLE 关闭） ---- */
-#if (MOTOR_FAULT_DETECT_ENABLE != 0)
-        if (m->state == MOTOR_STATE_RUN) {
-            if ((now_ms - m->last_rx_ms) > MOTOR_RX_TIMEOUT_MS) {
-                (void)Motor_SendCmd(i, MOTOR_CMD_DISABLE);
-                m->state = MOTOR_STATE_FAULT;
-            } else if ((m->fault != 1u) &&
-                       ((now_ms - m->run_start_ms) > MOTOR_RUN_GRACE_MS)) {
-                (void)Motor_SendCmd(i, MOTOR_CMD_DISABLE);
-                m->state = MOTOR_STATE_FAULT;
-            }
-        } else if ((m->state == MOTOR_STATE_IDLE) && (m->rx_count > 0u)) {
-            m->state = MOTOR_STATE_READY;
+        bool ready = Motor_Confirmed(i, now_ms);
+        if (ready) s_confirmed[i] = true;
+        if (m->state == MOTOR_STATE_RUN &&
+            (!Motor_Fresh(i, now_ms) || m->fault > 1u || s_tx_misses[i] >= 3u ||
+             (!ready && (s_confirmed[i] || now_ms - m->run_start_ms > MOTOR_RUN_GRACE_MS)))) {
+            Motor_Disable(i);
+            m->state = MOTOR_STATE_FAULT;
+            g_motor_fault_cnt[i]++;
         }
-
-#endif
-
-        /* ---- 失能看门狗：驱动器报告 ERR=0（失能）就 1 秒后重新使能 ---- */
-        if ((m->state == MOTOR_STATE_RUN) && (m->fault == 0u) && (m->rx_count > 0u)) {
-            if (((now_ms - m->last_rx_ms) < 100u)) {         /* 反馈是新的才算 */
-                if (s_disabled_since[i] == 0u) {
-                    s_disabled_since[i] = now_ms;
-                } else if ((now_ms - s_disabled_since[i]) > 1000u) {
-                    (void)Motor_SendCmd(i, MOTOR_CMD_ENABLE); /* 重新使能 */
-                    s_disabled_since[i] = 0u;
-                }
-            }
-        } else {
-            s_disabled_since[i] = 0u;
-        }
-
-        /* ---- 按周期下发 ---- */
-        if ((now_ms - m->last_send_ms) < m->period_ms) {
-            continue;
-        }
+        if (now_ms - m->last_send_ms < m->period_ms) continue;
         m->last_send_ms = now_ms;
-
-        if (m->state == MOTOR_STATE_RUN) {
-            if (!Motor_SendMitRaw(m, m->cmd_pos, m->cmd_vel, m->cmd_kp, m->cmd_kd, m->cmd_tor)) {
-                g_motor_send_fail[i]++;
-            }
-        } else {
-            /* 未使能：零刚度帧保通信，不发力 */
-            if (!Motor_SendMitRaw(m, m->pos, 0.0f, 0.0f, 0.0f, 0.0f)) {
-                g_motor_send_fail[i]++;
+        if (m->state != MOTOR_STATE_RUN) {
+            /* A queued frame is not an acknowledgement. Retry until fresh ERR=0. */
+            if (m->fault == 1u) s_disable_pending[i] = true;
+            if (s_disable_pending[i]) {
+                if (Motor_Fresh(i, now_ms) && m->fault == 0u) s_disable_pending[i] = false;
+                else { (void)Motor_SendCmd(i, MOTOR_CMD_DISABLE); continue; }
             }
         }
-
+        bool ok;
+        if (ready && m->state == MOTOR_STATE_RUN) {
+            ok = Motor_SendMitRaw(m,m->cmd_pos,m->cmd_vel,m->cmd_kp,m->cmd_kd,m->cmd_tor);
+        } else {
+            ok = Motor_SendMitRaw(m,m->pos,0,0,0,0);
+        }
+        if (ok) s_tx_misses[i] = 0u;
+        else {
+            g_motor_send_fail[i]++;
+            if (s_tx_misses[i] < 255u) s_tx_misses[i]++;
+        }
     }
 }
 
-/**
- * @brief 某台是否处于使能运行态。
- */
 bool Motor_IsOnline(uint8_t idx)
 {
-    if (idx >= MOTOR_NUM) {
-        return false;
-    }
-
-    /* 除了 RUN，还要求驱动器没报错（fault = 反馈帧 D0 高 4 位）
-       ERR=0 失能 / ERR=1 已使能，都算正常；8~D 是过压/过流/过温/通讯丢失等故障 */
-    const motor_t *m = &s_motor[idx];
-
-    return (m->state == MOTOR_STATE_RUN) && ((m->fault == 0u) || (m->fault == 1u));
+    return Motor_Confirmed(idx, HAL_GetTick());
 }
 
-/**
- * @brief 读取某台电机的运行时对象。
- * @param idx 电机下标
- * @retval 对象指针；idx 越界返回 0
- */
 const motor_t *Motor_Get(uint8_t idx)
 {
     if (idx >= MOTOR_NUM) {
